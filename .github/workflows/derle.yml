@@ -1,0 +1,83 @@
+name: derle
+
+"on":
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Zip dosyasini bul
+        id: zipbul
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=( *.zip )
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "::error::Repo kokunde zip dosyasi bulunamadi. Lutfen site.zip yukleyin."
+            exit 1
+          fi
+          if [ -f site.zip ]; then
+            secilen=site.zip
+          else
+            secilen="${zips[0]}"
+          fi
+          echo "zip=$secilen" >> "$GITHUB_OUTPUT"
+          echo "Secilen zip: $secilen"
+
+      - name: Zipi ac ve duzlestir
+        run: |
+          set -euo pipefail
+          rm -rf _extract _site
+          mkdir -p _extract _site
+          zip="${{ steps.zipbul.outputs.zip }}"
+          if ! unzip -q "$zip" -d _extract; then
+            echo "::error::Zip dosyasi bozuk veya acilamiyor: $zip"
+            exit 1
+          fi
+          idx=$(find _extract -name index.html -print -quit)
+          if [ -z "$idx" ]; then
+            echo "::error::Zip icinde index.html bulunamadi."
+            exit 1
+          fi
+          dir=$(dirname "$idx")
+          cp -a "$dir"/. _site/
+          if [ ! -f _site/index.html ]; then
+            echo "::error::Duzlestirme basarisiz, index.html eksik."
+            exit 1
+          fi
+          echo "Yayinlanacak dosyalar:"
+          find _site -maxdepth 2 -type f | head -50
+
+      - name: Pages yapilandir
+        uses: actions/configure-pages@v4
+
+      - name: Artifact yukle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - name: GitHub Pages'e yayinla
+        id: yayin
+        uses: actions/deploy-pages@v4
